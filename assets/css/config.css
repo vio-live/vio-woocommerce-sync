@@ -70,6 +70,7 @@
 }
 
 .vio-card--sync,
+.vio-card--red,
 .vio-card--logs { grid-column: 1 / -1; }
 
 /* Connection + Settings: equal height (grid stretch) with the action row pinned
@@ -99,6 +100,7 @@
 .vio-card--connection { animation-delay: 0.02s; }
 .vio-card--settings { animation-delay: 0.06s; }
 .vio-card--sync { animation-delay: 0.10s; }
+.vio-card--red { animation-delay: 0.12s; }
 .vio-card--logs { animation-delay: 0.14s; }
 
 .vio-card__title {
@@ -264,6 +266,13 @@
 .vio-reveal.is-revealed .vio-ico--eye { display: none; }
 .vio-reveal.is-revealed .vio-ico--eye-off { display: inline-block; }
 .vio-hint { font-size: 12px; color: var(--vio-muted); }
+
+/* ---- Vio Red switch ---- */
+.vio-card--red .vio-muted { margin: 0; }
+.vio-card--red .vio-notice { margin-top: 12px; }
+.vio-card--red .vio-hint { margin: 10px 0 0; }
+.vio-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; color: var(--vio-ink); cursor: pointer; }
+.vio-check input:disabled { cursor: not-allowed; }
 
 .vio-save-feedback { font-size: 13px; font-weight: 500; opacity: 0; transition: opacity 0.2s ease; }
 .vio-save-feedback.is-visible { opacity: 1; }

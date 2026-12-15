@@ -18,6 +18,10 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 delete_option( 'viosync_apikey' );
 delete_option( 'viosync_currency' );
 delete_option( 'viosync_environment' );
+delete_option( 'viosync_red_enabled' );
+
+// The Vio Red meta on orders (_vio_click, _vio_click_at) stays: it is part of
+// the order record, and Vio may need it to answer a claim about a sale.
 
 // Per-product sync meta, across every product (see Plugin::META_*).
 $viosync_meta_keys = array(

@@ -23,6 +23,8 @@ final class Plugin {
 	public const OPT_API_KEY     = 'viosync_apikey';
 	public const OPT_CURRENCY    = 'viosync_currency';
 	public const OPT_ENVIRONMENT = 'viosync_environment';
+	/** Vio Red attribution switch ('yes' / 'no'). Off unless the store turns it on. */
+	public const OPT_RED_ENABLED = 'viosync_red_enabled';
 
 	// --- Post meta keys ---------------------------------------------------
 	public const META_UID        = 'vio-uid';
@@ -30,6 +32,18 @@ final class Plugin {
 	public const META_PRODUCT_ID = 'vio-product-id';
 	public const META_SQS_ID     = 'vio-sqs-id';
 	public const META_ORIGIN     = 'vio-origin';
+
+	// --- Order meta keys (Vio Red) ----------------------------------------
+	// Contract with the Vio backend. The leading underscore keeps them out of the
+	// Custom Fields box; the REST API and the order webhooks still carry them.
+	public const META_CLICK    = '_vio_click';
+	public const META_CLICK_AT = '_vio_click_at';
+
+	/** Order meta Vio writes on the orders it creates itself (in-article purchases). */
+	public const META_VIO_APP = 'vio-app';
+
+	/** First-party cookie that carries the Vio Red click (filter: viosync_click_cookie_name). */
+	public const COOKIE_CLICK = 'viosync_click';
 
 	/** Names of the order webhooks managed by Vio. */
 	public const WEBHOOK_NAMES = [ 'Vio order.created', 'Vio order.updated' ];
@@ -52,6 +66,7 @@ final class Plugin {
 		Config_Page::init();
 		Products_Table::init();
 		Ajax::init();
+		Click_Tracker::init();
 	}
 
 	public static function woocommerce_missing_notice(): void {
@@ -66,6 +81,7 @@ final class Plugin {
 	public static function activate(): void {
 		add_option( self::OPT_CURRENCY, '' );
 		add_option( self::OPT_ENVIRONMENT, Api_Client::DEFAULT_ENVIRONMENT );
+		add_option( self::OPT_RED_ENABLED, 'no' );
 	}
 
 	public static function deactivate(): void {

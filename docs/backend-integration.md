@@ -147,6 +147,51 @@ Vio account id from `/catalog/users/me` (e.g. `1289`) — sending the account id
 with `HTTP 417`. `Api_Client::find_woo_connection()` returns the correct
 `{ credential_id, ecom_user_id }` pair, so **no backend change is required**.
 
+## Vio Red: the click on the order (plugin 1.1.0)
+
+Vio Red (ADR-0058, D8) credits a publisher with the sales its links bring. The
+plugin's side is `Click_Tracker`; it is **off by default** and only runs while the
+store has the **Vio Red** switch on (option `viosync_red_enabled` = `yes`) and is
+connected. Nothing new is called: the click rides in the order webhooks that
+already exist (#11).
+
+**Order meta** (in `meta_data` of `order.created` / `order.updated`, which are
+`GET /wc/v3/orders/{id}`; the leading underscore does not hide them from the REST
+API or the webhooks):
+
+| Key | Value |
+| --- | --- |
+| `_vio_click` | The `vio_click` the visitor arrived with, as received: `^[A-Za-z0-9_]{8,64}$`. Vio verifies its signature. |
+| `_vio_click_at` | When the visitor landed in the store with it, ISO 8601 UTC (`gmdate('c')`, e.g. `2026-12-15T10:00:00+00:00`). Informative: the click time that counts is the one signed inside `vio_click`. |
+
+**When the plugin writes them:**
+
+- `woocommerce_checkout_create_order` (classic checkout) and
+  `woocommerce_store_api_checkout_update_order_from_request` (block checkout).
+  The order is not paid yet and may be reused on a retry, so the latest click
+  replaces an older one.
+- `woocommerce_new_order`, as a safety net for gateways with their own flow: only
+  if the order has no click yet and the request comes from the shopper's
+  browser (never the WooCommerce REST API, cron, WP-CLI, wp-admin, the Action
+  Scheduler queue, or admin-ajax without a Referer: the server's own loopbacks,
+  such as Action Scheduler's async runner, carry the cookies of whoever
+  triggered them, so a subscription renewal created there would get someone
+  else's click).
+- Never on orders with the `vio-app` meta (orders Vio creates itself).
+- Never without a cookie, and never without "marketing" consent when the site
+  has the WP Consent API.
+
+**Where the click comes from:** `?vio_click=` on the landing URL → cookie
+`viosync_click` = `<click id>.<unix seconds>` (30 days, HttpOnly, SameSite=Lax,
+Secure on SSL, response marked no-cache). On cached pages, `assets/js/click.js`
+writes `viosync_click_js` with the same format; at checkout the newest one wins.
+
+**Backend (extensions):** take `_vio_click` from `meta_data`; ignore orders with
+`vio-app`; re-read the order over REST before trusting it, because these
+webhooks are not signed (ADR-0058 D8, "Riesgo aceptado"). The plugin sends no
+personal data of its own; the rest of the order payload is what WooCommerce
+already sends.
+
 ## What the config page itself needs from the backend
 
 Almost nothing — by design. The new page is backend-independent except where it
