@@ -164,6 +164,7 @@ final class ClickTrackerTest extends TestCase {
 		$front = array(
 			'cron'      => false,
 			'cli'       => false,
+			'queue'     => false,
 			'rest'      => false,
 			'store_api' => false,
 			'admin'     => false,
@@ -178,13 +179,17 @@ final class ClickTrackerTest extends TestCase {
 		$this->assertTrue( $is( array() ), 'front-end page or wc-ajax checkout' );
 		$this->assertFalse( $is( array( 'cron' => true ) ), 'cron' );
 		$this->assertFalse( $is( array( 'cli' => true ) ), 'WP-CLI' );
+		$this->assertFalse( $is( array( 'queue' => true ) ), 'Action Scheduler queue' );
+		$this->assertFalse( $is( array( 'queue' => true, 'admin' => true, 'ajax' => true, 'referer' => 'https://shop.example/checkout/' ) ), 'Action Scheduler queue, whatever the Referer' );
 		$this->assertFalse( $is( array( 'rest' => true ) ), 'WooCommerce REST API (API keys)' );
 		$this->assertTrue( $is( array( 'rest' => true, 'store_api' => true ) ), 'Store API (block checkout)' );
 		$this->assertFalse( $is( array( 'admin' => true ) ), 'wp-admin screen' );
 		$this->assertFalse( $is( array( 'admin' => true, 'ajax' => true, 'referer' => 'https://shop.example/wp-admin/post.php?post=1' ) ), 'admin-ajax from wp-admin' );
 		$this->assertFalse( $is( array( 'admin' => true, 'ajax' => true, 'referer' => 'http://shop.example/wp-admin/admin.php?page=wc-orders' ) ), 'scheme does not matter' );
 		$this->assertTrue( $is( array( 'admin' => true, 'ajax' => true, 'referer' => 'https://shop.example/checkout/' ) ), 'admin-ajax from the shop' );
-		$this->assertTrue( $is( array( 'admin' => true, 'ajax' => true ) ), 'admin-ajax without referer' );
+		$this->assertTrue( $is( array( 'admin' => true, 'ajax' => true, 'referer' => 'https://shop.example/' ) ), 'admin-ajax, origin-only Referer' );
+		$this->assertFalse( $is( array( 'admin' => true, 'ajax' => true ) ), 'admin-ajax without Referer: a server loopback (Action Scheduler, background processes)' );
+		$this->assertFalse( $is( array( 'admin' => true, 'ajax' => true, 'referer' => '' ) ), 'admin-ajax with an empty Referer' );
 	}
 
 	public function test_consent_follows_the_consent_api_and_the_filter(): void {
@@ -398,6 +403,43 @@ final class ClickTrackerTest extends TestCase {
 		$this->filter( 'wp_doing_cron', '__return_true', 10, 1 );
 		Click_Tracker::on_new_order( $cron->get_id(), $cron );
 		$this->assertSame( '', wc_get_order( $cron->get_id() )->get_meta( Plugin::META_CLICK ), 'cron' );
+	}
+
+	/**
+	 * Action Scheduler's async runner is a loopback to admin-ajax.php: the server
+	 * sends it on shutdown of any wp-admin or admin-ajax request, with that
+	 * request's cookies and without a Referer, and runs the queue inside
+	 * do_action( 'action_scheduler_run_queue', 'Async Request' ). An order created
+	 * there (a subscription renewal, for instance) is another customer's.
+	 */
+	public function test_orders_created_inside_the_action_scheduler_queue_are_never_tagged(): void {
+		if ( class_exists( 'ActionScheduler_QueueRunner' ) ) {
+			$this->assertSame( \ActionScheduler_QueueRunner::WP_CRON_HOOK, Click_Tracker::QUEUE_HOOK, 'the hook Action Scheduler runs its queue in' );
+		}
+
+		$this->with_cookie( self::CLICK, time() - 60 );
+		$this->filter( 'woocommerce_new_order', array( Click_Tracker::class, 'on_new_order' ), 20, 2 );
+
+		// The async runner as it arrives: admin-ajax, no Referer, a shopper's cookies.
+		$this->in_admin_ajax( '' );
+		$renewal = $this->create_order_in_queue();
+		$this->assertSame( '', wc_get_order( $renewal->get_id() )->get_meta( Plugin::META_CLICK ), 'async runner' );
+
+		// Even with a Referer from the shop, nothing created inside the queue is tagged...
+		$this->in_admin_ajax( home_url( '/checkout/' ) );
+		$queued = $this->create_order_in_queue();
+		$this->assertSame( '', wc_get_order( $queued->get_id() )->get_meta( Plugin::META_CLICK ), 'inside the queue' );
+
+		// ...while that same admin-ajax request, outside the queue, is the shopper's.
+		$order = $this->create_order();
+		$this->assertSame( self::CLICK, wc_get_order( $order->get_id() )->get_meta( Plugin::META_CLICK ), 'admin-ajax from the shop' );
+
+		// A server loopback without the queue (WP_Background_Process) is not either.
+		$this->in_admin_ajax( '' );
+		$background = $this->create_order();
+		$this->assertSame( '', wc_get_order( $background->get_id() )->get_meta( Plugin::META_CLICK ), 'admin-ajax without Referer' );
+
+		$GLOBALS['current_screen'] = null;
 	}
 
 	public function test_vio_orders_are_never_tagged(): void {
@@ -633,6 +675,69 @@ final class ClickTrackerTest extends TestCase {
 			$meta[ $entry['key'] ] = $entry['value'];
 		}
 		return $meta;
+	}
+
+	/**
+	 * Make this request look like admin-ajax.php: is_admin() and wp_doing_ajax()
+	 * true, with $referer as its Referer ('' for none, as in a server loopback).
+	 */
+	private function in_admin_ajax( string $referer ): void {
+		$_SERVER['REQUEST_URI'] = '/wp-admin/admin-ajax.php';
+		unset( $_REQUEST['_wp_http_referer'] );
+		if ( '' === $referer ) {
+			unset( $_SERVER['HTTP_REFERER'] );
+		} else {
+			$_SERVER['HTTP_REFERER'] = $referer;
+		}
+
+		$GLOBALS['current_screen'] = new class() {
+			/** @var string */
+			public $id = '';
+
+			/** @var string */
+			public $base = '';
+
+			public function in_admin( $admin = null ): bool {
+				return true;
+			}
+		};
+
+		if ( ! has_filter( 'wp_doing_ajax', '__return_true' ) ) {
+			$this->filter( 'wp_doing_ajax', '__return_true', 10, 1 );
+		}
+	}
+
+	/**
+	 * Create an order inside do_action( 'action_scheduler_run_queue', 'Async Request' ),
+	 * as the async runner does, without running this site's real queue.
+	 */
+	private function create_order_in_queue(): WC_Order {
+		global $wp_filter;
+
+		$hook    = 'action_scheduler_run_queue';
+		$runners = $wp_filter[ $hook ] ?? null;
+		unset( $wp_filter[ $hook ] );
+
+		$created  = null;
+		$callback = function ( $context ) use ( &$created ) {
+			$this->assertSame( 'Async Request', $context );
+			$created = $this->create_order();
+		};
+
+		add_action( $hook, $callback, 10, 1 );
+		try {
+			do_action( $hook, 'Async Request' );
+		} finally {
+			remove_action( $hook, $callback, 10 );
+			if ( null === $runners ) {
+				unset( $wp_filter[ $hook ] );
+			} else {
+				$wp_filter[ $hook ] = $runners; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- puts back the real queue runner taken out above.
+			}
+		}
+
+		$this->assertInstanceOf( WC_Order::class, $created );
+		return $created;
 	}
 
 	private function as_admin(): void {

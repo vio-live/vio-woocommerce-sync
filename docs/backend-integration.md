@@ -172,7 +172,11 @@ API or the webhooks):
   replaces an older one.
 - `woocommerce_new_order`, as a safety net for gateways with their own flow: only
   if the order has no click yet and the request comes from the shopper's
-  browser (never the WooCommerce REST API, cron, WP-CLI or wp-admin).
+  browser (never the WooCommerce REST API, cron, WP-CLI, wp-admin, the Action
+  Scheduler queue, or admin-ajax without a Referer: the server's own loopbacks,
+  such as Action Scheduler's async runner, carry the cookies of whoever
+  triggered them, so a subscription renewal created there would get someone
+  else's click).
 - Never on orders with the `vio-app` meta (orders Vio creates itself).
 - Never without a cookie, and never without "marketing" consent when the site
   has the WP Consent API.

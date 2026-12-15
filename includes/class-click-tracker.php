@@ -21,9 +21,11 @@
  *    carry them to Vio, which validates the click and decides the sale.
  *
  * Never on the orders Vio creates itself (meta vio-app). woocommerce_new_order
- * only counts in browser requests: never REST with API keys, cron, CLI or
- * wp-admin. With the WP Consent API nothing is stored without "marketing"
- * consent. No personal data is read or stored.
+ * only counts in browser requests: never REST with API keys, cron, CLI,
+ * wp-admin, the Action Scheduler queue or the server's own loopback requests
+ * (admin-ajax without a Referer), which carry the cookies of whoever triggered
+ * them. With the WP Consent API nothing is stored without "marketing" consent.
+ * No personal data is read or stored.
  *
  * @package VioSync
  */
@@ -56,6 +58,13 @@ final class Click_Tracker {
 
 	/** WP Consent API category the cookie waits for. */
 	public const CONSENT_CATEGORY = 'marketing';
+
+	/**
+	 * Hook Action Scheduler runs its queue in (WP-Cron and its async admin-ajax
+	 * runner). Orders created there (subscription renewals, for instance) belong
+	 * to other customers, whatever cookies the request carries.
+	 */
+	public const QUEUE_HOOK = 'action_scheduler_run_queue';
 
 	public const SCRIPT_HANDLE = 'viosync-click';
 
@@ -220,15 +229,19 @@ final class Click_Tracker {
 	/**
 	 * Whether the current request comes from the shopper's browser.
 	 *
-	 * Cron, CLI and wp-admin screens never count. REST only counts for the Store
-	 * API (the block checkout, cookie-authenticated); the WooCommerce REST API,
-	 * which Vio uses with API keys, does not. admin-ajax counts unless it was sent
-	 * from a wp-admin page.
+	 * Cron, CLI, wp-admin screens and the Action Scheduler queue never count. REST
+	 * only counts for the Store API (the block checkout, cookie-authenticated);
+	 * the WooCommerce REST API, which Vio uses with API keys, does not. admin-ajax
+	 * only counts with a Referer from the shop: one from a wp-admin page does not,
+	 * and neither does a request without one, which is the shape of the server's
+	 * own loopbacks (Action Scheduler's async runner, WP_Background_Process).
+	 * Those are sent by wp_remote_post() with the cookies of the request that
+	 * triggered them, so they may carry somebody else's click.
 	 *
-	 * @param array<string,mixed> $ctx Keys: cron, cli, rest, store_api, admin, ajax (bool); referer, admin_url (string).
+	 * @param array<string,mixed> $ctx Keys: cron, cli, queue, rest, store_api, admin, ajax (bool); referer, admin_url (string).
 	 */
 	public static function is_browser_context( array $ctx ): bool {
-		if ( ! empty( $ctx['cron'] ) || ! empty( $ctx['cli'] ) ) {
+		if ( ! empty( $ctx['cron'] ) || ! empty( $ctx['cli'] ) || ! empty( $ctx['queue'] ) ) {
 			return false;
 		}
 		if ( ! empty( $ctx['rest'] ) && empty( $ctx['store_api'] ) ) {
@@ -238,8 +251,12 @@ final class Click_Tracker {
 			if ( empty( $ctx['ajax'] ) ) {
 				return false;
 			}
+			$referer = (string) ( $ctx['referer'] ?? '' );
+			if ( '' === $referer ) {
+				return false;
+			}
 			$admin_path = (string) wp_parse_url( (string) ( $ctx['admin_url'] ?? '' ), PHP_URL_PATH );
-			$ref_path   = (string) wp_parse_url( (string) ( $ctx['referer'] ?? '' ), PHP_URL_PATH );
+			$ref_path   = (string) wp_parse_url( $referer, PHP_URL_PATH );
 			if ( '' !== $admin_path && '' !== $ref_path && 0 === strpos( $ref_path, $admin_path ) ) {
 				return false;
 			}
@@ -283,6 +300,7 @@ final class Click_Tracker {
 			array(
 				'cron'      => wp_doing_cron(),
 				'cli'       => defined( 'WP_CLI' ) && WP_CLI,
+				'queue'     => doing_action( self::QUEUE_HOOK ),
 				'rest'      => ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ( $wc && $wc->is_rest_api_request() ),
 				'store_api' => $wc && method_exists( $wc, 'is_store_api_request' ) && $wc->is_store_api_request(),
 				'admin'     => is_admin(),
