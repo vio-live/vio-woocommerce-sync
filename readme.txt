@@ -4,7 +4,7 @@ Tags: woocommerce, sync, products, inventory, ecommerce
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.2
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -102,6 +102,10 @@ The plugin removes the Vio API key, the REST keys and the order webhooks from yo
 3. Bulk-syncing products to Vio with live progress.
 
 == Changelog ==
+
+= 1.1.0 =
+* New: Vio Red attribution, off by default. When it is on, a visit that comes from a Vio Red link is kept in a first-party cookie for 30 days and saved on the order (`_vio_click`, `_vio_click_at`), so Vio can credit the sale to the publisher. Works with the classic and the block checkout, follows the WP Consent API and adds a suggested text to the privacy policy guide.
+* New: the diagnostics line shows whether Vio Red is on and whether the order.created webhook is active.
 
 = 1.0.2 =
 * Fix: editing a variation from the product screen (Variations panel or the Update button) now syncs its final data to Vio. Before, the change was not sent, or the previous change was sent instead.
