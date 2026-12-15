@@ -36,6 +36,7 @@ require_once VIOSYNC_DIR . 'includes/class-store-status.php';
 require_once VIOSYNC_DIR . 'includes/class-config-page.php';
 require_once VIOSYNC_DIR . 'includes/class-products-table.php';
 require_once VIOSYNC_DIR . 'includes/class-ajax.php';
+require_once VIOSYNC_DIR . 'includes/class-click-tracker.php';
 require_once VIOSYNC_DIR . 'includes/class-plugin.php';
 
 // Declare HPOS (High-Performance Order Storage) compatibility.

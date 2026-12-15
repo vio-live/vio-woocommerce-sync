@@ -114,6 +114,7 @@ final class Config_Page {
 			'chevron'   => '<polyline points="6 9 12 15 18 9"/>',
 			'eye'       => '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
 			'eye-off'   => '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
+			'share'     => '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>',
 		);
 
 		return '<svg class="vio-ico vio-ico--' . esc_attr( $name ) . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
@@ -198,6 +199,7 @@ final class Config_Page {
 		self::render_connection( $state );
 		self::render_settings( $state );
 		self::render_sync( $stats, $state );
+		self::render_red( $state );
 		self::render_logs();
 		echo '</div>';
 		self::render_disconnect_modal( (int) $stats['synced'] );
@@ -436,6 +438,50 @@ final class Config_Page {
 			echo '</p>';
 		}
 
+		echo '</section>';
+	}
+
+	/**
+	 * Vio Red: the attribution switch (off by default) and what it does. Saved on
+	 * its own (Ajax::save_red), so it works while the settings form is locked.
+	 */
+	private static function render_red( array $state ): void {
+		$enabled = Click_Tracker::is_enabled();
+		$has_key = ! empty( $state['has_key'] );
+		$days    = (int) ( Click_Tracker::cookie_ttl() / DAY_IN_SECONDS );
+
+		if ( ! $has_key ) {
+			$hint = __( 'Connect the store to Vio first.', 'vio-sync-for-woocommerce' );
+		} elseif ( Click_Tracker::consent_api_active() ) {
+			$hint = __( 'WP Consent API detected: the cookie waits for the visitor’s consent to marketing cookies.', 'vio-sync-for-woocommerce' );
+		} else {
+			$hint = __( 'No WP Consent API detected: make sure your cookie banner and privacy policy cover this cookie.', 'vio-sync-for-woocommerce' );
+		}
+
+		echo '<section class="vio-card vio-card--red" id="vio-red">';
+		echo '<h2 class="vio-card__title">' . wp_kses( self::icon( 'share' ), self::SVG_KSES ) . esc_html__( 'Vio Red', 'vio-sync-for-woocommerce' ) . '</h2>';
+		echo '<p class="vio-muted">';
+		printf(
+			/* translators: %d: number of days the cookie lasts */
+			esc_html__( 'Credit the sales that come from Vio partner links. When a visitor arrives through one, the store keeps the Vio click in a first-party cookie for %d days and saves it on the order, which reaches Vio in the order webhook. No personal data is added.', 'vio-sync-for-woocommerce' ),
+			(int) $days
+		);
+		echo '</p>';
+
+		if ( $enabled && $has_key && ! Store_Status::order_webhook_active( 'order.created' ) ) {
+			echo '<div class="vio-notice vio-notice--error">' . esc_html__( 'The Vio order.created webhook is missing or not active, so these orders will not reach Vio. Disconnect and connect the store again to recreate it.', 'vio-sync-for-woocommerce' ) . '</div>';
+		}
+
+		echo '<div class="vio-card__actions">';
+		printf(
+			'<label class="vio-check"><input type="checkbox" id="vio-red-enabled"%s%s /> %s</label>',
+			$enabled ? ' checked' : '',
+			$has_key ? '' : ' disabled',
+			esc_html__( 'Enable Vio Red attribution', 'vio-sync-for-woocommerce' )
+		);
+		echo '<span class="vio-save-feedback" id="vio-red-feedback" aria-live="polite"></span>';
+		echo '</div>';
+		echo '<p class="vio-hint">' . esc_html( $hint ) . '</p>';
 		echo '</section>';
 	}
 

@@ -27,6 +27,7 @@ final class Ajax {
 		add_action( 'wp_ajax_viosync_pending_ids', [ self::class, 'pending_ids' ] );
 		add_action( 'wp_ajax_viosync_logs', [ self::class, 'logs' ] );
 		add_action( 'wp_ajax_viosync_connect', [ self::class, 'connect' ] );
+		add_action( 'wp_ajax_viosync_save_red', [ self::class, 'save_red' ] );
 	}
 
 	/** Checks capability; bails with 403 if the user lacks it. */
@@ -142,6 +143,26 @@ final class Ajax {
 
 		Logger::info( '[save_config] settings saved' );
 		wp_send_json_success();
+	}
+
+	/**
+	 * Vio Red switch on the config page. Saved on its own, so it can be changed
+	 * while the connection settings stay locked.
+	 */
+	public static function save_red(): void {
+		check_ajax_referer( 'viosync_sync', 'nonce' );
+		self::guard();
+
+		$enabled = isset( $_POST['enabled'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['enabled'] ) );
+		Store_Status::save_red_enabled( $enabled );
+
+		Logger::info( '[vio-red] attribution turned ' . ( $enabled ? 'on' : 'off' ) );
+		wp_send_json_success(
+			array(
+				'enabled' => $enabled,
+				'status'  => Store_Status::red_status(),
+			)
+		);
 	}
 
 	/**

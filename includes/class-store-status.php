@@ -256,6 +256,31 @@ final class Store_Status {
 	}
 
 	/**
+	 * Turn Vio Red attribution on or off for this store. Local only: the switch
+	 * decides whether the plugin stores the click and writes it on orders.
+	 */
+	public static function save_red_enabled( bool $enabled ): void {
+		update_option( Plugin::OPT_RED_ENABLED, $enabled ? 'yes' : 'no' );
+	}
+
+	/**
+	 * Vio Red state for the diagnostics line. Attribution needs the store to be
+	 * connected and the order.created webhook to be active.
+	 */
+	public static function red_status(): string {
+		if ( ! Click_Tracker::is_enabled() ) {
+			return __( 'off', 'vio-sync-for-woocommerce' );
+		}
+		if ( ! Api_Client::has_api_key() ) {
+			return __( 'on, store not connected', 'vio-sync-for-woocommerce' );
+		}
+		if ( ! self::order_webhook_active( 'order.created' ) ) {
+			return __( 'on, order.created webhook missing', 'vio-sync-for-woocommerce' );
+		}
+		return __( 'on', 'vio-sync-for-woocommerce' );
+	}
+
+	/**
 	 * @return array<string,string>
 	 */
 	private static function diagnostics(): array {
@@ -271,6 +296,7 @@ final class Store_Status {
 			'PHP'          => PHP_VERSION,
 			'HPOS'         => $hpos ? __( 'enabled', 'vio-sync-for-woocommerce' ) : __( 'disabled', 'vio-sync-for-woocommerce' ),
 			'Env override' => '' !== $override ? $override : __( 'none', 'vio-sync-for-woocommerce' ),
+			'Vio Red'      => self::red_status(),
 		];
 	}
 
@@ -293,22 +319,40 @@ final class Store_Status {
 		$data_store = \WC_Data_Store::load( 'webhook' );
 		foreach ( $data_store->search_webhooks( array( 'limit' => -1 ) ) as $webhook_id ) {
 			$webhook = wc_get_webhook( $webhook_id );
-			if ( ! $webhook ) {
-				continue;
-			}
-			if ( in_array( $webhook->get_name(), Plugin::WEBHOOK_NAMES, true ) ) {
+			if ( $webhook && self::is_vio_webhook( $webhook ) ) {
 				return true;
-			}
-			$url = (string) $webhook->get_delivery_url();
-			if ( '' !== $url ) {
-				$delivery_host = (string) wp_parse_url( $url, PHP_URL_HOST );
-				$backend_host  = (string) wp_parse_url( Api_Client::base_url(), PHP_URL_HOST );
-				if ( '' !== $delivery_host && $delivery_host === $backend_host ) {
-					return true;
-				}
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether a Vio webhook for this topic (e.g. order.created) exists and is active.
+	 * Vio Red depends on order.created specifically; webhook_exists() accepts any.
+	 */
+	public static function order_webhook_active( string $topic ): bool {
+		$data_store = \WC_Data_Store::load( 'webhook' );
+		foreach ( $data_store->search_webhooks( array( 'limit' => -1 ) ) as $webhook_id ) {
+			$webhook = wc_get_webhook( $webhook_id );
+			if ( $webhook && $topic === $webhook->get_topic() && 'active' === $webhook->get_status() && self::is_vio_webhook( $webhook ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** A managed name, or a delivery URL whose host equals the backend (the backend may rename them). */
+	private static function is_vio_webhook( \WC_Webhook $webhook ): bool {
+		if ( in_array( $webhook->get_name(), Plugin::WEBHOOK_NAMES, true ) ) {
+			return true;
+		}
+		$url = (string) $webhook->get_delivery_url();
+		if ( '' === $url ) {
+			return false;
+		}
+		$delivery_host = (string) wp_parse_url( $url, PHP_URL_HOST );
+		$backend_host  = (string) wp_parse_url( Api_Client::base_url(), PHP_URL_HOST );
+		return '' !== $delivery_host && $delivery_host === $backend_host;
 	}
 
 	/**

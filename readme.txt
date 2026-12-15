@@ -19,6 +19,7 @@ Vio Sync for WooCommerce connects your WooCommerce store with [Vio](https://www.
 * Automatically update a product in Vio whenever you save it in WooCommerce.
 * Delete products from Vio straight from the product list.
 * Receive your store's orders in Vio (order webhooks).
+* Optional **Vio Red** attribution: credit the orders that come from Vio partner links (off by default).
 * Production and staging environments.
 * Compatible with HPOS (High-Performance Order Storage).
 
@@ -34,12 +35,28 @@ What is sent to Vio, and when:
 * **When you sync a product:** its title, description, prices, currency, stock, SKU, barcode, attributes/options, variants, image URLs and — optionally — weight and dimensions, together with the product's WordPress id.
 * **When an order is placed or updated:** WooCommerce sends the order payload to Vio (order webhooks).
 * **On disconnect:** the plugin asks Vio to remove the store's connection and, if you choose, to delete the products it had synced.
+* **Vio Red (only if you turn it on):** the Vio click identifier and the time of the visit, saved on the order as `_vio_click` and `_vio_click_at`, travel to Vio inside the order webhooks. See **Vio Red** below.
 
 The service is operated by Vio. Please review their terms before connecting:
 
 * Website: https://www.vio.live/
 * Terms of Service: https://www.vio.live/terms
 * Privacy Policy: https://www.vio.live/privacy
+
+= Vio Red =
+
+Vio Red is Vio's affiliate network: publishers link to your products and Vio credits them the sales those links bring. It is **off by default**; turn it on in **Vio > Configuration > Vio Red**. It only works while the store is connected to Vio.
+
+When it is on:
+
+* **Cookie.** A visitor who arrives through a Vio Red link lands with a `vio_click` parameter in the URL. The store then sets a first-party cookie, `viosync_click`, with the Vio click identifier and the time of the visit (`<click id>.<unix time>`). It lasts 30 days and is HttpOnly, SameSite=Lax and Secure on HTTPS. The response that sets it is marked as not cacheable.
+* **Cached pages.** If the landing page comes from a page cache, a small script writes the same value in a second cookie, `viosync_click_js`. At checkout the most recent of the two is used.
+* **Order.** At checkout (classic and block checkout, and orders created by payment gateways during the visitor's session) the click identifier and the visit time are saved on the order as `_vio_click` and `_vio_click_at`. They reach Vio in the order webhooks, and Vio decides whether the sale counts.
+* **What is not used.** The plugin adds no name, email, address, IP address or browser data to the cookie or to the order. Orders created by Vio itself, by the WooCommerce REST API, by cron or from wp-admin are never tagged.
+* **Consent.** If your site uses the [WP Consent API](https://wordpress.org/plugins/wp-consent-api/), the cookie is only set once the visitor consents to marketing cookies, and is removed if that consent is withdrawn. Without the WP Consent API the plugin sets it; make sure your cookie banner and privacy policy cover it. Developers can decide per visitor with the `viosync_red_tracking_allowed` filter.
+* **Privacy policy.** The plugin suggests a paragraph for your privacy policy under **Settings > Privacy**.
+
+Filters: `viosync_click_cookie_name` (cookie name), `viosync_click_cookie_days` (lifetime), `viosync_click_cookie` (the cookie right before it is set) and `viosync_red_tracking_allowed` (consent).
 
 == Installation ==
 
@@ -65,6 +82,10 @@ Your product data (title, prices, stock, variants, images, etc.), your store URL
 = Can I test against a staging environment first? =
 
 Yes — pick **Staging** in the environment selector (or set `VIOSYNC_ENV` in `wp-config.php`).
+
+= Does the plugin set cookies? =
+
+Only if you turn on **Vio Red**, and only for visitors who arrive through a Vio Red link: the first-party cookies `viosync_click` and `viosync_click_js`, for 30 days. See the **Vio Red** section above.
 
 = Is it compatible with HPOS? =
 

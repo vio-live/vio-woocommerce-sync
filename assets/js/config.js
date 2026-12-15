@@ -263,6 +263,33 @@
 		feedback( 'Copied', true );
 	} );
 
+	/* 6b) Vio Red switch — saved on its own; reverts if the save fails. */
+	$doc.on( 'change', '#vio-red-enabled', function () {
+		var $cb = $( this );
+		var on  = $cb.prop( 'checked' );
+		var $fb = $( '#vio-red-feedback' );
+
+		function say( msg, ok ) {
+			$fb.text( msg ).removeClass( 'is-ok is-err' ).addClass( 'is-visible ' + ( ok ? 'is-ok' : 'is-err' ) );
+			setTimeout( function () { $fb.removeClass( 'is-visible' ); }, 2600 );
+		}
+
+		$cb.prop( 'disabled', true );
+		post( 'viosync_save_red', { enabled: on ? 1 : 0 } ).done( function ( r ) {
+			if ( r && r.success ) {
+				say( on ? 'Vio Red on' : 'Vio Red off', true );
+			} else {
+				$cb.prop( 'checked', ! on );
+				say( 'Couldn’t save', false );
+			}
+		} ).fail( function () {
+			$cb.prop( 'checked', ! on );
+			say( 'Couldn’t save', false );
+		} ).always( function () {
+			$cb.prop( 'disabled', false );
+		} );
+	} );
+
 	/* 7) Disconnect — open the confirm modal (with optional product deletion). */
 	function openModal( sel ) { $( sel ).prop( 'hidden', false ).addClass( 'is-open' ); }
 	function closeModal( sel ) { $( sel ).removeClass( 'is-open' ).prop( 'hidden', true ); }
